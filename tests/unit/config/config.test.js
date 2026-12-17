@@ -33,6 +33,15 @@ describe('loadConfig', () => {
     expect(config.http.corsOrigin).toEqual(['https://a.com', 'https://b.com']);
   });
 
+  test('accepts SRV and multi-host MongoDB connection strings', () => {
+    const srv = 'mongodb+srv://user:pass@cluster0.abcde.mongodb.net/real_estate?retryWrites=true';
+    const multiHost =
+      'mongodb://user:pass@h0.mongodb.net:27017,h1.mongodb.net:27017,h2.mongodb.net:27017/real_estate' +
+      '?authSource=admin&replicaSet=atlas-x-shard-0&tls=true';
+    expect(loadConfig({ ...validEnv, MONGODB_URI: srv }).mongo.uri).toBe(srv);
+    expect(loadConfig({ ...validEnv, MONGODB_URI: multiHost }).mongo.uri).toBe(multiHost);
+  });
+
   test('fails fast with a clear message when required variables are missing', () => {
     expect(() => loadConfig({})).toThrow(/DATABASE_URL.*required/);
     expect(() => loadConfig({ ...validEnv, JWT_SECRET: 'short' })).toThrow(/JWT_SECRET/);

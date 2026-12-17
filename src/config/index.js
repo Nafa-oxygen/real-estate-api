@@ -19,9 +19,12 @@ const envSchema = Joi.object({
   DB_POOL_MAX: Joi.number().integer().min(1).max(100).default(10),
   DB_LOG_SQL: Joi.boolean().default(false),
 
+  // Not Joi.uri(): a standard MongoDB connection string may list several hosts
+  // ("mongodb://h1:27017,h2:27017,h3:27017/db"), which is not a valid RFC 3986 URI.
   MONGODB_URI: Joi.string()
-    .uri({ scheme: ['mongodb', 'mongodb+srv'] })
-    .required(),
+    .pattern(/^mongodb(\+srv)?:\/\/\S+$/)
+    .required()
+    .messages({ 'string.pattern.base': '"MONGODB_URI" must start with mongodb:// or mongodb+srv://' }),
 
   JWT_SECRET: Joi.string().min(32).required(),
   JWT_EXPIRES_IN: Joi.string().default('1h'),
