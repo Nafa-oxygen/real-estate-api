@@ -1,0 +1,999 @@
+openapi: 3.0.3
+info:
+  title: Real Estate Management API
+  version: 1.0.0
+  description: |
+    RESTful backend for a real estate agency: properties, agents, clients, contracts and viewings.
+
+    * **PostgreSQL** (Sequelize ORM): users, agents, clients, agent_clients (many-to-many), contracts.
+    * **MongoDB** (Mongoose ODM): properties, viewings.
+
+    **Authentication:** `POST /api/v1/auth/login` returns a JWT. Click **Authorize** and paste the token.
+
+    **Roles:** `admin` (manager) and `user` (registered staff member). The access level is shown in
+    every operation description.
+
+    **List endpoints** support `page`, `limit` (max 100), `sort` (comma-separated fields, `-` prefix =
+    descending, e.g. `sort=-price,createdAt`), `q` (search) and resource-specific filters.
+    They return `{ data: [...], meta: { page, limit, total, totalPages } }`.
+
+    **Errors** always have the shape `{ error: { code, message, details?, requestId } }`.
+servers:
+  - url: /
+    description: Current server
+tags:
+  - name: Health
+  - name: Auth
+  - name: Users
+  - name: Properties
+  - name: Agents
+  - name: Clients
+  - name: Contracts
+  - name: Viewings
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IntId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    ObjectId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+      example: 6650f0c2a1b2c3d4e5f60718
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+    Search:
+      name: q
+      in: query
+      description: Free-text search
+      schema: { type: string, maxLength: 100 }
+
+  responses:
+    BadRequest:
+      description: Validation failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Request validation failed
+              details: [{ location: body, field: price, message: price must be a positive number }]
+              requestId: 2f1c6f8e-1d2b-4c3a-9e8f-123456789abc
+    Unauthorized:
+      description: Missing, invalid or expired token
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: The user's role is not allowed to perform this action
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Conflict with the current state (duplicate, open contract, double booking, ...)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    BusinessRule:
+      description: The request breaks a business rule
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NoContent:
+      description: Deleted
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: NOT_FOUND }
+            message: { type: string }
+            details: { type: array, items: { type: object } }
+            requestId: { type: string }
+    PageMeta:
+      type: object
+      properties:
+        page: { type: integer, example: 1 }
+        limit: { type: integer, example: 10 }
+        total: { type: integer, example: 42 }
+        totalPages: { type: integer, example: 5 }
+
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [admin, user] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    RegisterInput:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 100, example: Nafisa }
+        email: { type: string, format: email, example: nafisa@example.uz }
+        password:
+          {
+            type: string,
+            minLength: 8,
+            maxLength: 72,
+            example: Secret123,
+            description: At least one letter and one digit,
+          }
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: admin@realestate.uz }
+        password: { type: string, example: Admin12345 }
+    Session:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            user: { $ref: '#/components/schemas/User' }
+            token: { type: string }
+            tokenType: { type: string, example: Bearer }
+
+    Address:
+      type: object
+      required: [city, street]
+      properties:
+        country: { type: string, default: Uzbekistan }
+        city: { type: string, example: Tashkent }
+        district: { type: string, example: Yunusabad }
+        street: { type: string, example: Amir Temur Avenue 108 }
+        zipCode: { type: string }
+    PropertyInput:
+      type: object
+      required: [title, propertyType, listingType, price, area, address, listingAgentId]
+      properties:
+        title: { type: string, minLength: 5, maxLength: 120, example: Bright 3-room apartment in Yunusabad }
+        description: { type: string, maxLength: 2000 }
+        propertyType: { type: string, enum: [apartment, house, commercial, land] }
+        listingType: { type: string, enum: [sale, rent] }
+        status:
+          type: string
+          enum: [available, reserved, sold, rented]
+          description: "'sold' only for sale listings, 'rented' only for rent listings"
+        price: { type: number, minimum: 0.01, example: 95000 }
+        currency: { type: string, enum: [USD, EUR, UZS], default: USD }
+        area: { type: number, description: Square metres, example: 82 }
+        rooms:
+          {
+            type: integer,
+            minimum: 0,
+            maximum: 50,
+            description: Required for apartments and houses,
+            example: 3,
+          }
+        floor: { type: integer }
+        yearBuilt: { type: integer }
+        address: { $ref: '#/components/schemas/Address' }
+        location:
+          type: object
+          properties:
+            type: { type: string, enum: [Point] }
+            coordinates:
+              { type: array, items: { type: number }, minItems: 2, maxItems: 2, example: [69.2849, 41.3645] }
+        amenities: { type: array, items: { type: string }, example: [balcony, parking] }
+        attributes: { type: object, additionalProperties: true, example: { ceilingHeight: 2.9 } }
+        images:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            properties:
+              url: { type: string, format: uri }
+              caption: { type: string }
+        listingAgentId: { type: integer, description: agents.id in PostgreSQL, example: 1 }
+    Property:
+      allOf:
+        - $ref: '#/components/schemas/PropertyInput'
+        - type: object
+          properties:
+            id: { type: string, example: 6650f0c2a1b2c3d4e5f60718 }
+            priceHistory:
+              type: array
+              items:
+                type: object
+                properties:
+                  price: { type: number }
+                  changedAt: { type: string, format: date-time }
+            createdBy: { type: integer }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+
+    AgentInput:
+      type: object
+      required: [firstName, lastName, email, licenseNumber]
+      properties:
+        firstName: { type: string, example: Aziz }
+        lastName: { type: string, example: Karimov }
+        email: { type: string, format: email, example: aziz.karimov@realestate.uz }
+        phone: { type: string, example: '+998901112233' }
+        licenseNumber: { type: string, pattern: '^[A-Z0-9-]{5,30}$', example: RE-10001 }
+        commissionRate: { type: number, minimum: 0, maximum: 10, default: 3, description: Percent }
+        isActive: { type: boolean, default: true }
+    Agent:
+      allOf:
+        - $ref: '#/components/schemas/AgentInput'
+        - type: object
+          properties:
+            id: { type: integer }
+            dealsClosed: { type: integer }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+
+    ClientInput:
+      type: object
+      required: [firstName, lastName, email, type]
+      properties:
+        firstName: { type: string, example: Madina }
+        lastName: { type: string, example: Saidova }
+        email: { type: string, format: email, example: madina.saidova@mail.uz }
+        phone: { type: string }
+        type: { type: string, enum: [buyer, seller, tenant, landlord] }
+        budgetMin: { type: number, nullable: true, example: 60000 }
+        budgetMax: { type: number, nullable: true, example: 120000, description: Must be >= budgetMin }
+    Client:
+      allOf:
+        - $ref: '#/components/schemas/ClientInput'
+        - type: object
+          properties:
+            id: { type: integer }
+            agents: { type: array, items: { $ref: '#/components/schemas/Agent' } }
+
+    ContractInput:
+      type: object
+      required: [propertyId, agentId, clientId, type, price, startDate]
+      properties:
+        propertyId: { type: string, description: MongoDB property id }
+        agentId: { type: integer }
+        clientId: { type: integer }
+        type: { type: string, enum: [sale, rent], description: Must match the property listingType }
+        price: { type: number, example: 95000 }
+        startDate: { type: string, format: date, example: '2027-01-15' }
+        endDate:
+          {
+            type: string,
+            format: date,
+            description: 'Required for rent (after startDate), forbidden for sale',
+          }
+        notes: { type: string }
+    Contract:
+      type: object
+      properties:
+        id: { type: integer }
+        propertyId: { type: string }
+        agentId: { type: integer }
+        clientId: { type: integer }
+        type: { type: string, enum: [sale, rent] }
+        status: { type: string, enum: [draft, active, completed, cancelled] }
+        price: { type: number }
+        commissionAmount: { type: number, description: price x agent.commissionRate / 100 }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date, nullable: true }
+        signedAt: { type: string, format: date-time, nullable: true }
+        notes: { type: string }
+        agent: { $ref: '#/components/schemas/Agent' }
+        client: { $ref: '#/components/schemas/Client' }
+        property:
+          type: object
+          nullable: true
+          description: Summary loaded from MongoDB
+          properties:
+            id: { type: string }
+            title: { type: string }
+            status: { type: string }
+            city: { type: string }
+
+    ViewingInput:
+      type: object
+      required: [propertyId, clientId, agentId, scheduledAt]
+      properties:
+        propertyId: { type: string }
+        clientId: { type: integer }
+        agentId: { type: integer }
+        scheduledAt: { type: string, format: date-time, description: Must be in the future }
+        durationMinutes: { type: integer, minimum: 15, maximum: 240, default: 60 }
+        notes: { type: string }
+    Viewing:
+      type: object
+      properties:
+        id: { type: string }
+        property: { $ref: '#/components/schemas/Property' }
+        clientId: { type: integer }
+        agentId: { type: integer }
+        scheduledAt: { type: string, format: date-time }
+        durationMinutes: { type: integer }
+        status: { type: string, enum: [scheduled, completed, cancelled, no_show] }
+        notes: { type: string }
+        feedback:
+          type: object
+          properties:
+            rating: { type: integer, minimum: 1, maximum: 5 }
+            comment: { type: string }
+            interested: { type: boolean }
+            submittedAt: { type: string, format: date-time }
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Readiness check (PostgreSQL + MongoDB)
+      responses:
+        '200': { description: All dependencies are up }
+        '503': { description: A dependency is down or the app is shutting down }
+  /health/live:
+    get:
+      tags: [Health]
+      summary: Liveness check (process is running)
+      responses:
+        '200': { description: OK }
+  /health/ready:
+    get:
+      tags: [Health]
+      summary: Readiness check (same as /health)
+      responses:
+        '200': { description: OK }
+        '503': { description: Not ready }
+
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user (role "user") - public
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterInput' }
+      responses:
+        '201':
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Too many requests }
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in and receive a JWT - public
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginInput' }
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { description: Too many requests }
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Current user profile - authenticated
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/users:
+    get:
+      tags: [Users]
+      summary: List users - admin
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Search'
+        - { name: role, in: query, schema: { type: string, enum: [admin, user] } }
+        - {
+            name: sort,
+            in: query,
+            schema: { type: string, example: '-createdAt' },
+            description: 'name, email, createdAt',
+          }
+      responses:
+        '200':
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/User' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/users/{id}/role:
+    patch:
+      tags: [Users]
+      summary: Change a user's role - admin (not their own)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/IntId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [admin, user] }
+      responses:
+        '200': { description: Updated }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/BusinessRule' }
+
+  /api/v1/properties:
+    get:
+      tags: [Properties]
+      summary: List properties (filter, sort, paginate, full-text search) - public
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - {
+            name: q,
+            in: query,
+            schema: { type: string },
+            description: 'Full-text search (title, description, city, district)',
+          }
+        - {
+            name: sort,
+            in: query,
+            schema: { type: string, example: '-price' },
+            description: 'price, area, rooms, yearBuilt, title, createdAt, updatedAt',
+          }
+        - { name: status, in: query, schema: { type: string, enum: [available, reserved, sold, rented] } }
+        - {
+            name: propertyType,
+            in: query,
+            schema: { type: string, enum: [apartment, house, commercial, land] },
+          }
+        - { name: listingType, in: query, schema: { type: string, enum: [sale, rent] } }
+        - { name: currency, in: query, schema: { type: string, enum: [USD, EUR, UZS] } }
+        - { name: city, in: query, schema: { type: string }, description: Case-insensitive exact match }
+        - { name: amenity, in: query, schema: { type: string } }
+        - { name: agentId, in: query, schema: { type: integer } }
+        - { name: minPrice, in: query, schema: { type: number } }
+        - { name: maxPrice, in: query, schema: { type: number } }
+        - { name: minRooms, in: query, schema: { type: integer } }
+        - { name: maxRooms, in: query, schema: { type: integer } }
+        - { name: minArea, in: query, schema: { type: number } }
+        - { name: maxArea, in: query, schema: { type: number } }
+      responses:
+        '200':
+          description: Page of properties
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Property' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    post:
+      tags: [Properties]
+      summary: Create a property - admin
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PropertyInput' }
+      responses:
+        '201': { description: Created (Location header points to the new resource) }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Listing agent not found }
+        '422': { $ref: '#/components/responses/BusinessRule' }
+  /api/v1/properties/{id}:
+    parameters: [{ $ref: '#/components/parameters/ObjectId' }]
+    get:
+      tags: [Properties]
+      summary: Get a property - public
+      responses:
+        '200':
+          description: Property
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Property' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Properties]
+      summary: Partially update a property - admin
+      description: Price changes are appended to priceHistory. status, listingType, price and currency are locked while a contract is open.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PropertyInput' }
+      responses:
+        '200': { description: Updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Properties]
+      summary: Delete a property and its viewings - admin (not while a contract is open)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/agents:
+    get:
+      tags: [Agents]
+      summary: List agents - public
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Search'
+        - {
+            name: sort,
+            in: query,
+            schema: { type: string, example: '-dealsClosed' },
+            description: 'firstName, lastName, commissionRate, dealsClosed, createdAt',
+          }
+        - { name: isActive, in: query, schema: { type: boolean } }
+        - { name: minDeals, in: query, schema: { type: integer } }
+      responses:
+        '200':
+          description: Page of agents
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Agent' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+    post:
+      tags: [Agents]
+      summary: Create an agent - admin
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentInput' }
+      responses:
+        '201': { description: Created }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/agents/{id}:
+    parameters: [{ $ref: '#/components/parameters/IntId' }]
+    get:
+      tags: [Agents]
+      summary: Get an agent - public
+      responses:
+        '200': { description: Agent }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Agents]
+      summary: Update an agent - admin
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentInput' }
+      responses:
+        '200': { description: Updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Agents]
+      summary: Delete an agent without contracts - admin
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/agents/{id}/clients:
+    get:
+      tags: [Agents]
+      summary: Clients of an agent (many-to-many) - authenticated
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IntId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200': { description: Page of clients }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/agents/{id}/clients/{clientId}:
+    parameters:
+      - $ref: '#/components/parameters/IntId'
+      - { name: clientId, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [Agents]
+      summary: Assign a client to an agent - admin
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Assigned }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [Agents]
+      summary: Remove a client from an agent - admin
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/clients:
+    get:
+      tags: [Clients]
+      summary: List clients - authenticated
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Search'
+        - {
+            name: sort,
+            in: query,
+            schema: { type: string },
+            description: 'firstName, lastName, budgetMin, budgetMax, createdAt',
+          }
+        - { name: type, in: query, schema: { type: string, enum: [buyer, seller, tenant, landlord] } }
+        - {
+            name: canAfford,
+            in: query,
+            schema: { type: number },
+            description: Price that lies inside the client's budget,
+          }
+      responses:
+        '200':
+          description: Page of clients
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Client' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Clients]
+      summary: Create a client - authenticated
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClientInput' }
+      responses:
+        '201': { description: Created }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessRule' }
+  /api/v1/clients/{id}:
+    parameters: [{ $ref: '#/components/parameters/IntId' }]
+    get:
+      tags: [Clients]
+      summary: Get a client with their agents - authenticated
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Client }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Clients]
+      summary: Update a client - authenticated
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClientInput' }
+      responses:
+        '200': { description: Updated }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/BusinessRule' }
+    delete:
+      tags: [Clients]
+      summary: Delete a client without contracts - admin
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/contracts:
+    get:
+      tags: [Contracts]
+      summary: List contracts - authenticated
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - { name: q, in: query, schema: { type: string }, description: Search in notes }
+        - {
+            name: sort,
+            in: query,
+            schema: { type: string },
+            description: 'price, startDate, status, createdAt',
+          }
+        - { name: status, in: query, schema: { type: string, enum: [draft, active, completed, cancelled] } }
+        - { name: type, in: query, schema: { type: string, enum: [sale, rent] } }
+        - { name: agentId, in: query, schema: { type: integer } }
+        - { name: clientId, in: query, schema: { type: integer } }
+        - { name: propertyId, in: query, schema: { type: string } }
+        - { name: minPrice, in: query, schema: { type: number } }
+        - { name: maxPrice, in: query, schema: { type: number } }
+        - { name: startFrom, in: query, schema: { type: string, format: date } }
+        - { name: startTo, in: query, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Page of contracts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Contract' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+    post:
+      tags: [Contracts]
+      summary: Create a draft contract (transaction) - admin
+      description: |
+        In one PostgreSQL transaction: locks the agent row, checks that the property has no open contract,
+        inserts the contract with the computed commission and links agent <-> client. The property becomes
+        `reserved` in MongoDB; if that update fails the SQL transaction is rolled back.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractInput' }
+      responses:
+        '201': { description: Created }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessRule' }
+  /api/v1/contracts/{id}:
+    parameters: [{ $ref: '#/components/parameters/IntId' }]
+    get:
+      tags: [Contracts]
+      summary: Get a contract with agent, client and property summary - authenticated
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Contract }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Contracts]
+      summary: Edit a draft contract (price, dates, notes) - admin
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                price: { type: number }
+                startDate: { type: string, format: date }
+                endDate: { type: string, format: date, nullable: true }
+                notes: { type: string }
+      responses:
+        '200': { description: Updated }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessRule' }
+    delete:
+      tags: [Contracts]
+      summary: Delete a draft or cancelled contract - admin
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/contracts/{id}/sign:
+    post:
+      tags: [Contracts]
+      summary: draft -> active; property sold/rented; agent dealsClosed +1 - admin
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/IntId' }]
+      responses:
+        '200': { description: Signed }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/contracts/{id}/complete:
+    post:
+      tags: [Contracts]
+      summary: active -> completed; a finished lease frees the property - admin
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/IntId' }]
+      responses:
+        '200': { description: Completed }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/contracts/{id}/cancel:
+    post:
+      tags: [Contracts]
+      summary: draft|active -> cancelled; property available again - admin
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/IntId' }]
+      responses:
+        '200': { description: Cancelled }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/viewings:
+    get:
+      tags: [Viewings]
+      summary: List viewings (property populated) - authenticated
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+        - { name: q, in: query, schema: { type: string }, description: Search in notes }
+        - {
+            name: sort,
+            in: query,
+            schema: { type: string, example: scheduledAt },
+            description: 'scheduledAt, createdAt, status',
+          }
+        - { name: propertyId, in: query, schema: { type: string } }
+        - { name: agentId, in: query, schema: { type: integer } }
+        - { name: clientId, in: query, schema: { type: integer } }
+        - {
+            name: status,
+            in: query,
+            schema: { type: string, enum: [scheduled, completed, cancelled, no_show] },
+          }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Page of viewings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Viewing' } }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+    post:
+      tags: [Viewings]
+      summary: Schedule a viewing - authenticated
+      description: The property must be available, the time in the future and the agent free at that time.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ViewingInput' }
+      responses:
+        '201': { description: Scheduled }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessRule' }
+  /api/v1/viewings/{id}:
+    parameters: [{ $ref: '#/components/parameters/ObjectId' }]
+    get:
+      tags: [Viewings]
+      summary: Get a viewing - authenticated
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Viewing }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Viewings]
+      summary: Reschedule or edit notes (only while scheduled) - authenticated
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scheduledAt: { type: string, format: date-time }
+                durationMinutes: { type: integer }
+                notes: { type: string }
+      responses:
+        '200': { description: Updated }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessRule' }
+    delete:
+      tags: [Viewings]
+      summary: Delete a viewing - admin
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/viewings/{id}/status:
+    patch:
+      tags: [Viewings]
+      summary: scheduled -> completed | cancelled | no_show - authenticated
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ObjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [completed, cancelled, no_show] }
+      responses:
+        '200': { description: Status changed }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/BusinessRule' }
+  /api/v1/viewings/{id}/feedback:
+    put:
+      tags: [Viewings]
+      summary: Set feedback on a completed viewing - authenticated
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/ObjectId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rating]
+              properties:
+                rating: { type: integer, minimum: 1, maximum: 5 }
+                comment: { type: string }
+                interested: { type: boolean }
+      responses:
+        '200': { description: Feedback saved }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/BusinessRule' }

@@ -1,0 +1,43 @@
+# Optional local alternative to Atlas/Neon: `docker compose up --build`
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: realestate
+      POSTGRES_PASSWORD: realestate
+      POSTGRES_DB: real_estate
+    ports: ['5432:5432']
+    volumes: ['pgdata:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U realestate -d real_estate']
+      interval: 5s
+      retries: 10
+
+  mongo:
+    image: mongo:7
+    ports: ['27017:27017']
+    volumes: ['mongodata:/data/db']
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.adminCommand("ping")']
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      postgres: { condition: service_healthy }
+      mongo: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgres://realestate:realestate@postgres:5432/real_estate
+      MONGODB_URI: mongodb://mongo:27017/real_estate
+      JWT_SECRET: local-docker-secret-change-me-at-least-32-chars
+      ADMIN_EMAIL: admin@realestate.uz
+      ADMIN_PASSWORD: Admin12345
+    ports: ['3000:3000']
+    command: sh -c "node scripts/migrate.js up && node scripts/seed.js && node src/server.js"
+
+volumes:
+  pgdata:
+  mongodata:

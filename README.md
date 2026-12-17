@@ -1,93 +1,259 @@
-# Final Project Node.js
+# Real Estate Management System — REST API
 
+Production-ready RESTful backend for a real estate agency, built with **Node.js, Express, PostgreSQL and
+MongoDB**. It manages **properties, agents, clients, contracts and viewings**, with JWT authentication,
+role-based authorization, transactions, structured logging, health checks and automated tests.
 
+|              |                                                                    |
+| ------------ | ------------------------------------------------------------------ |
+| **Variant**  | Real Estate Management System (EPAM Node.js course project)        |
+| **Live API** | `https://<your-service>.onrender.com` _(replace after deployment)_ |
+| **API docs** | `/api-docs` (Swagger UI), `/api-docs.json` (OpenAPI 3)             |
+| **Health**   | `/health`, `/health/live`, `/health/ready`                         |
+
+## Contents
+
+1. [Features](#features)
+2. [Tech stack](#tech-stack)
+3. [Getting started](#getting-started)
+4. [Environment variables](#environment-variables)
+5. [npm scripts](#npm-scripts)
+6. [API overview](#api-overview)
+7. [Testing](#testing)
+8. [Project structure](#project-structure)
+9. [Documentation](#documentation)
+
+## Features
+
+- **Full CRUD** for all five entities, plus filtering, sorting, pagination and search on every list endpoint
+  (e.g. `GET /api/v1/properties?city=Tashkent&minPrice=50000&sort=-price&page=2&limit=5&q=balcony`).
+- **Layered architecture**: routes → controllers → services → repositories, wired by a dependency-injection
+  container (`src/container.js`).
+- **Two databases** with a clear split (see [docs/database.md](docs/database.md)):
+  - PostgreSQL (Sequelize ORM, migrations, transactions, FK/CHECK constraints, partial unique index):
+    users, agents, clients, agent–client many-to-many, contracts;
+  - MongoDB (Mongoose, schema validation, embedded documents, references, text/compound/2dsphere indexes):
+    properties, viewings.
+- **Business rules**, e.g. one open contract per property, contract type must match the listing, rent contracts
+  need an end date, commission is calculated from the agent's rate, contract and viewing status machines,
+  agents cannot be double-booked for viewings, budget range validation, price history on every price change.
+- **Security**: bcrypt password hashing, JWT (HS256), roles `admin` and `user`, helmet, CORS, rate limiting,
+  request validation with Joi, centralised error handling that never leaks internals.
+- **Operations**: structured JSON logs (pino) with request ids, liveness/readiness endpoints, graceful shutdown,
+  Twelve-Factor configuration, Dockerfile, Render blueprint.
+
+## Tech stack
+
+| Area                | Technology                                                                 |
+| ------------------- | -------------------------------------------------------------------------- |
+| Runtime / framework | Node.js ≥ 20, Express 5                                                    |
+| PostgreSQL          | `pg`, **Sequelize** (ORM), **Umzug** (migrations)                          |
+| MongoDB             | **Mongoose**                                                               |
+| Auth                | `jsonwebtoken`, `bcryptjs`                                                 |
+| Validation          | Joi                                                                        |
+| Security            | helmet, cors, express-rate-limit                                           |
+| Logging             | pino, pino-http (pino-pretty in development)                               |
+| Docs                | OpenAPI 3 + swagger-ui-express                                             |
+| Tests               | Jest, Supertest, PGlite (PostgreSQL in WebAssembly), mongodb-memory-server |
+| Quality             | ESLint, Prettier                                                           |
 
 ## Getting started
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+### Prerequisites
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+- Node.js 20 or newer (`node -v`)
+- A PostgreSQL database and a MongoDB database — free cloud ones are enough
+  ([Neon](https://neon.tech) + [MongoDB Atlas](https://www.mongodb.com/atlas)), see
+  [docs/deployment.md](docs/deployment.md). Alternatively run both with `docker compose up`.
 
-## Add your files
+### Installation
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
-
+```bash
+git clone <repository-url>
+cd <repository-folder>
+npm install
+cp .env.example .env            # Windows PowerShell: Copy-Item .env.example .env
 ```
-cd existing_repo
-git remote add origin https://autocode.git.epam.com/esde-web-development-node.js/final-project-node.git
-git branch -M main
-git push -uf origin main
+
+Edit `.env` and set at least `DATABASE_URL`, `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
+
+### Database setup
+
+```bash
+npm run db:migrate    # PostgreSQL tables (versioned migrations) + MongoDB indexes
+npm run db:seed       # administrator from .env, demo user and demo data
 ```
 
-## Integrate with your tools
+Seeded accounts: the administrator from `ADMIN_EMAIL` / `ADMIN_PASSWORD`, and a regular user
+`demo.user@realestate.uz` / `DemoUser123`.
 
-- [ ] [Set up project integrations](https://autocode.git.epam.com/esde-web-development-node.js/final-project-node/-/settings/integrations)
+### Run
 
-## Collaborate with your team
+```bash
+npm run dev           # development, restarts on file changes
+npm start             # production mode
+```
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+Open <http://localhost:3000/api-docs>, call `POST /api/v1/auth/login`, click **Authorize** and paste the token.
 
-## Test and Deploy
+### Quick check with curl
 
-Use the built-in continuous integration in GitLab.
+```bash
+curl http://localhost:3000/health
+curl "http://localhost:3000/api/v1/properties?listingType=rent&sort=price"
+curl -X POST http://localhost:3000/api/v1/auth/login -H "Content-Type: application/json" \
+     -d '{"email":"admin@realestate.uz","password":"Admin12345"}'
+```
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+## Environment variables
 
-***
+| Variable                                      | Required  | Default       | Description                                                   |
+| --------------------------------------------- | --------- | ------------- | ------------------------------------------------------------- |
+| `NODE_ENV`                                    |           | `development` | `development`, `production` or `test`                         |
+| `PORT`                                        |           | `3000`        | HTTP port                                                     |
+| `TRUST_PROXY`                                 |           | `0`           | Number of reverse proxies in front of the app (`1` on Render) |
+| `DATABASE_URL`                                | ✔         |               | PostgreSQL connection string                                  |
+| `DATABASE_SSL`                                |           | `false`       | Force SSL (enabled automatically for `sslmode=require` URLs)  |
+| `DB_POOL_MAX`                                 |           | `10`          | Max PostgreSQL connections                                    |
+| `DB_LOG_SQL`                                  |           | `false`       | Log SQL queries at debug level                                |
+| `MONGODB_URI`                                 | ✔         |               | MongoDB connection string                                     |
+| `JWT_SECRET`                                  | ✔         |               | Secret for signing JWTs, at least 32 characters               |
+| `JWT_EXPIRES_IN`                              |           | `1h`          | Token lifetime                                                |
+| `BCRYPT_SALT_ROUNDS`                          |           | `10`          | bcrypt cost factor                                            |
+| `CORS_ORIGIN`                                 |           | `*`           | `*` or a comma-separated list of allowed origins              |
+| `RATE_LIMIT_WINDOW_MS`                        |           | `900000`      | Rate-limit window (15 min)                                    |
+| `RATE_LIMIT_MAX`                              |           | `300`         | Requests per window per IP for `/api/v1`                      |
+| `AUTH_RATE_LIMIT_MAX`                         |           | `20`          | Requests per window per IP for login/register                 |
+| `LOG_LEVEL`                                   |           | `info`        | pino log level                                                |
+| `LOG_PRETTY`                                  |           | `false`       | Human-readable logs (development only)                        |
+| `SHUTDOWN_TIMEOUT_MS`                         |           | `10000`       | Forced exit if graceful shutdown takes longer                 |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | seed only |               | Administrator created by `npm run db:seed`                    |
 
-# Editing this README
+The configuration is validated at start-up; the app refuses to start with a clear message if a required
+variable is missing or invalid.
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+## npm scripts
 
-## Suggestions for a good README
+| Script                            | Description                                                  |
+| --------------------------------- | ------------------------------------------------------------ |
+| `npm start`                       | Start the server                                             |
+| `npm run dev`                     | Start with automatic restart (`node --watch`)                |
+| `npm run db:migrate`              | Apply pending PostgreSQL migrations and sync MongoDB indexes |
+| `npm run db:migrate:undo`         | Revert the last PostgreSQL migration                         |
+| `npm run db:migrate:status`       | Show executed and pending migrations                         |
+| `npm run db:seed`                 | Create the administrator, a demo user and demo data          |
+| `npm test`                        | Run all unit and integration tests                           |
+| `npm run test:unit`               | Unit tests only (no databases)                               |
+| `npm run test:integration`        | Integration tests only                                       |
+| `npm run test:coverage`           | All tests + coverage report (fails below 70 %)               |
+| `npm run lint`                    | ESLint                                                       |
+| `npm run format` / `format:check` | Prettier                                                     |
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## API overview
 
-## Name
-Choose a self-explaining name for your project.
+Base URL: `/api/v1`. Full reference with request/response schemas: **Swagger UI at `/api-docs`**.
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+| Method              | Endpoint                                        | Access      | Description                                              |
+| ------------------- | ----------------------------------------------- | ----------- | -------------------------------------------------------- |
+| POST                | `/auth/register`                                | public      | Register (role `user`)                                   |
+| POST                | `/auth/login`                                   | public      | Log in, get a JWT                                        |
+| GET                 | `/auth/me`                                      | user, admin | Current profile                                          |
+| GET                 | `/users`                                        | admin       | List users                                               |
+| PATCH               | `/users/:id/role`                               | admin       | Change a user's role                                     |
+| GET                 | `/properties`                                   | public      | List/filter/sort/search properties                       |
+| GET                 | `/properties/:id`                               | public      | Get a property                                           |
+| POST                | `/properties`                                   | admin       | Create                                                   |
+| PATCH               | `/properties/:id`                               | admin       | Update (price changes go to `priceHistory`)              |
+| DELETE              | `/properties/:id`                               | admin       | Delete (with its viewings; not while a contract is open) |
+| GET                 | `/agents`, `/agents/:id`                        | public      | List / get agents                                        |
+| POST, PATCH, DELETE | `/agents`, `/agents/:id`                        | admin       | Manage agents                                            |
+| GET                 | `/agents/:id/clients`                           | user, admin | Clients of an agent (many-to-many)                       |
+| POST, DELETE        | `/agents/:id/clients/:clientId`                 | admin       | Assign / unassign a client                               |
+| GET, POST           | `/clients`                                      | user, admin | List / create clients                                    |
+| GET, PATCH          | `/clients/:id`                                  | user, admin | Get (with agents) / update                               |
+| DELETE              | `/clients/:id`                                  | admin       | Delete (not if the client has contracts)                 |
+| GET                 | `/contracts`, `/contracts/:id`                  | user, admin | List / get (with agent, client, property summary)        |
+| POST                | `/contracts`                                    | admin       | Create a draft (transaction)                             |
+| PATCH, DELETE       | `/contracts/:id`                                | admin       | Edit / delete a draft                                    |
+| POST                | `/contracts/:id/sign` \| `complete` \| `cancel` | admin       | Status transitions                                       |
+| GET, POST           | `/viewings`                                     | user, admin | List / schedule viewings                                 |
+| GET, PATCH          | `/viewings/:id`                                 | user, admin | Get / reschedule                                         |
+| PATCH               | `/viewings/:id/status`                          | user, admin | completed / cancelled / no_show                          |
+| PUT                 | `/viewings/:id/feedback`                        | user, admin | Feedback for a completed viewing                         |
+| DELETE              | `/viewings/:id`                                 | admin       | Delete                                                   |
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+**Response format**
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+```json
+{ "data": [ ... ], "meta": { "page": 1, "limit": 10, "total": 42, "totalPages": 5 } }
+{ "data": { ... } }
+{ "error": { "code": "VALIDATION_ERROR", "message": "Request validation failed",
+             "details": [{ "location": "body", "field": "price", "message": "price must be a positive number" }],
+             "requestId": "5d0c…" } }
+```
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+Status codes: `200` OK, `201` Created (+ `Location`), `204` No Content, `400` validation error, `401`
+unauthenticated, `403` forbidden, `404` not found, `409` conflict, `413` body too large, `422` business rule
+violated, `429` too many requests, `500` internal error, `503` not ready.
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+## Testing
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+```bash
+npm test                 # all tests
+npm run test:coverage    # with coverage report in coverage/ (open coverage/index.html)
+```
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+- **Unit tests** (`tests/unit`) test services, middlewares and utilities in isolation with mocked repositories.
+- **Integration tests** (`tests/integration`) send real HTTP requests (Supertest) through the whole stack to
+  real databases that start automatically:
+  - PostgreSQL — **PGlite** (PostgreSQL compiled to WebAssembly, served over a local socket);
+  - MongoDB — **mongodb-memory-server** (downloads a `mongod` binary once, ~100 MB, then caches it).
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+  No database installation is needed. To use your own servers instead, set `TEST_DATABASE_URL` and/or
+  `TEST_MONGODB_URI` (the databases will be cleaned by the tests).
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+- Both successful and failing scenarios are covered: validation errors, 401/403, 404, conflicts, business
+  rules, transaction rollback, rate limiting, health checks.
+- Jest enforces a **coverage threshold of 70 %** (statements, branches, functions, lines).
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+## Project structure
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+```text
+.
+├── src/
+│   ├── app.js                 # Express app: middleware pipeline, routes, error handling
+│   ├── server.js              # Entry point: config → DB connections → HTTP server → graceful shutdown
+│   ├── container.js           # Dependency injection (composition root)
+│   ├── config/                # Environment configuration + validation
+│   ├── db/                    # Sequelize/Mongoose connections, Umzug migrator, migrations/
+│   ├── models/postgres/       # Sequelize models and associations
+│   ├── models/mongo/          # Mongoose schemas (Property, Viewing)
+│   ├── repositories/          # Data access layer
+│   ├── services/              # Business logic layer
+│   ├── controllers/           # Presentation layer
+│   ├── routes/                # Express routers (one per resource)
+│   ├── middlewares/           # auth, validate, security, errorHandler
+│   ├── validators/            # Joi request schemas
+│   ├── utils/                 # errors, logger, query helpers, security, graceful shutdown
+│   └── docs/openapi.yaml      # API documentation (served at /api-docs)
+├── scripts/                   # migrate.js, seed.js (one-off admin processes)
+├── tests/
+│   ├── unit/                  # Isolated tests with mocks
+│   ├── integration/           # HTTP tests against real databases
+│   ├── helpers/               # Test context and data factories
+│   └── setup/                 # Start/stop test databases
+├── docs/                      # Architecture, database design, deployment, AI usage
+├── Dockerfile, docker-compose.yml, render.yaml
+├── .env.example
+└── package.json
+```
 
-## License
-For open source projects, say how it is licensed.
+## Documentation
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+| Document                                     | Contents                                                                                |
+| -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [docs/architecture.md](docs/architecture.md) | Architecture diagram, layers, request lifecycle, access matrix, Twelve-Factor checklist |
+| [docs/database.md](docs/database.md)         | ER diagram, MongoDB vs PostgreSQL justification per entity, indexes, transactions       |
+| [docs/deployment.md](docs/deployment.md)     | Neon, MongoDB Atlas and Render step by step; Docker                                     |
+| [docs/ai-usage.md](docs/ai-usage.md)         | AI tools used, AI-assisted code, verification                                           |
+| `/api-docs`                                  | Interactive API documentation (OpenAPI 3)                                               |
