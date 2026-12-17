@@ -1,55 +1,52 @@
 # AI usage declaration
 
-The course allows AI-assisted development if it is documented. This file lists the tools, what they were
-used for and how the generated code was checked.
-
-> **Before you submit:** read this file and adjust it so it describes exactly what _you_ did
-> (for example, add the tools you used yourself and the changes you made).
+The course allows AI-assisted development if it is documented. This file describes which AI tools I used,
+which parts of the project were AI-assisted, and how I checked and changed the generated code.
 
 ## Tools used
 
-| Tool                              | Used for                                                                                                                                                                    |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Claude** (Anthropic, claude.ai) | Design discussion (which data goes to PostgreSQL vs MongoDB), project scaffolding, code generation for all layers, tests, OpenAPI specification, documentation and diagrams |
-| **ChatGPT** (OpenAI)              | Earlier course work (midterm) and planning of the workflow                                                                                                                  |
+| Tool                              | What I used it for                                                                                                                                                                                                                                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Claude** (Anthropic, claude.ai) | Planning the architecture and the split between PostgreSQL and MongoDB, generating the code of all layers, the tests, the OpenAPI specification and the documentation; step-by-step help with setting up Neon, MongoDB Atlas, GitHub and Render and with fixing problems found while running the project |
+| **ChatGPT** (OpenAI)              | Used earlier in the course (midterm project); not used for the code of this project                                                                                                                                                                                                                      |
 
-## AI-assisted parts of the code
+## AI-assisted parts of the project
 
-| Area                                        | Files                                                                           | Level of AI assistance                            |
-| ------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Architecture and DI container               | `src/app.js`, `src/container.js`, `src/server.js`                               | generated, then reviewed                          |
-| Models and migrations                       | `src/models/**`, `src/db/**`                                                    | generated, then reviewed against the ER diagram   |
-| Repositories, services, controllers, routes | `src/repositories/**`, `src/services/**`, `src/controllers/**`, `src/routes/**` | generated, business rules specified by the author |
-| Validation, security, error handling        | `src/validators/**`, `src/middlewares/**`, `src/utils/**`                       | generated, then reviewed                          |
-| Tests                                       | `tests/**`                                                                      | generated; every test was run                     |
-| Documentation                               | `README.md`, `docs/**`, `src/docs/openapi.yaml`                                 | generated, then edited                            |
+| Area                                          | Files                                                                           | How it was produced                                                                                                                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Architecture, DI container, server start-up   | `src/app.js`, `src/container.js`, `src/server.js`                               | Generated by Claude after we agreed on the layered design; reviewed by me                                                                                                           |
+| Database models and migrations                | `src/models/**`, `src/db/**`                                                    | Generated; I checked them against the ER diagram and the requirements of my variant                                                                                                 |
+| Repositories, services, controllers, routes   | `src/repositories/**`, `src/services/**`, `src/controllers/**`, `src/routes/**` | Generated; the business rules (one open contract per property, no double-booking of agents, budget range, status transitions) were discussed and agreed before the code was written |
+| Validation, security, error handling, logging | `src/validators/**`, `src/middlewares/**`, `src/utils/**`                       | Generated, then reviewed                                                                                                                                                            |
+| Tests                                         | `tests/**`                                                                      | Generated; I ran all of them on my own computer                                                                                                                                     |
+| Documentation and diagrams                    | `README.md`, `docs/**`, `src/docs/openapi.yaml`                                 | Generated, then checked and edited                                                                                                                                                  |
+| Deployment configuration                      | `render.yaml`, `Dockerfile`, `docker-compose.yml`, `.env.example`               | Generated; the actual deployment on Render, Neon and Atlas was done by me following the instructions                                                                                |
 
-## How the generated code was verified and modified
+## How the code was verified
 
-1. **Automated tests.** `npm test` runs unit tests (services, middlewares, utilities with mocked dependencies)
-   and integration tests (full HTTP requests against real PostgreSQL and MongoDB instances).
-   `npm run test:coverage` enforces a minimum of 70 % for statements, branches, functions and lines.
-2. **Database behaviour was tested, not assumed.** Integration tests check transaction rollback (a simulated
-   MongoDB failure leaves no contract and no agent–client link), the partial unique index, `CHECK` constraints,
-   `ON DELETE CASCADE`/`RESTRICT`, the text index search and the populated references.
-3. **Library choices were checked by experiment.** An in-memory PostgreSQL emulator (`pg-mem`) was tried
-   first for the tests; experiments showed it does not roll back multi-statement transactions and does not
-   support enum types, so it was replaced with PGlite (real PostgreSQL compiled to WebAssembly).
-4. **Problems found by running the tests and fixed.** Under Jest the MongoDB driver could not load the
-   `os` module through a dynamic `import()`, sent an empty handshake and the server rejected the connection
-   ("Missing required sub-document 'driver'"). The cause was found by inspecting the driver's client metadata;
-   the fix passes `os` explicitly (`runtimeAdapters` in `src/db/mongo.js`).
-5. **End-to-end run.** `npm run db:migrate`, `npm run db:seed` (twice, to check it is idempotent) and
-   `npm start` were run against real PostgreSQL and MongoDB servers; health, filters, search, login, contracts
-   and the graceful shutdown on `SIGTERM` were checked with `curl` and the logs.
-6. **Static checks.** ESLint (`npm run lint`) and Prettier (`npm run format:check`) pass.
-7. **OpenAPI.** The specification was validated with `@apidevtools/swagger-parser`, and a script confirmed
-   that every Express route is documented (41 of 41).
-8. **Review.** Security-relevant parts were reviewed by hand: password hashing, the role field being stripped
-   from registration, the identical message for wrong e-mail/password, no stack traces in responses, secrets
-   redacted from logs, `.env` excluded from Git.
+1. **Automated tests on my computer.** I ran `npm test` and `npm run test:coverage` on Windows (Node.js 22):
+   all 205 tests pass, coverage is about 99 % of lines (the required minimum is 70 %). The integration tests use
+   real PostgreSQL (PGlite) and real MongoDB (mongodb-memory-server), so database behaviour is tested, not mocked:
+   transaction rollback, the partial unique index, CHECK constraints, cascades, text search, references.
+2. **Local run against the cloud databases.** I ran `npm run db:migrate` and `npm run db:seed` against Neon
+   and Atlas, started the server with `npm start`, logged in through Swagger UI, called protected endpoints with
+   and without a token (200 / 401) and checked the graceful shutdown with Ctrl+C.
+3. **Production check.** After deploying to Render I checked `/health` (both databases "up"), the property list
+   with sorting, Swagger UI, and that `/api/v1/clients` returns 401 without a token.
+4. **Static checks.** ESLint and Prettier pass; the OpenAPI file was validated and every route is documented.
 
-## Limitations
+## Problems found and how they were fixed
 
-AI output can be wrong; every part listed above was run and tested before submission. The author is
-responsible for the final code and can explain each design decision during the defence.
+| Problem                                                                                                              | Cause                                                                                                       | Fix                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Tests with an in-memory PostgreSQL emulator (`pg-mem`) did not roll back transactions and did not support enum types | Limitation of the emulator                                                                                  | Replaced with PGlite (real PostgreSQL compiled to WebAssembly)                              |
+| MongoDB tests failed under Jest with "Missing required sub-document 'driver'"                                        | Under Jest the MongoDB driver could not load the `os` module through `import()` and sent an empty handshake | `os` is passed explicitly in `src/db/mongo.js`                                              |
+| `querySrv EBADRESP` when connecting to Atlas from my home network                                                    | The DNS server of my provider did not answer the SRV lookup used by `mongodb+srv://` addresses              | Converted the address to the standard multi-host format (`mongodb://host1,host2,host3/...`) |
+| The configuration check rejected the multi-host MongoDB address                                                      | `Joi.uri()` does not accept several hosts                                                                   | Validation changed to a pattern check, with a unit test                                     |
+| First Render build failed: "Could not connect to any servers in your MongoDB Atlas cluster"                          | The `MONGODB_URI` value was copied into Render only partly                                                  | Copied the full value from `.env` again; the next deploy succeeded                          |
+
+## Responsibility
+
+AI output can contain mistakes, so every part of the project was run and tested before submission. I am
+responsible for the final code and can explain the design decisions and every part of the application during
+the defence.
