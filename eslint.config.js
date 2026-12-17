@@ -22,6 +22,11 @@ module.exports = [
     },
   },
   {
+    // Command-line scripts report progress to the console.
+    files: ['scripts/**/*.js'],
+    rules: { 'no-console': 'off' },
+  },
+  {
     files: ['tests/**/*.js'],
     languageOptions: { globals: { ...globals.jest } },
   },

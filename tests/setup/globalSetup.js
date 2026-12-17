@@ -15,6 +15,15 @@ module.exports = async function globalSetup() {
   const handles = {};
 
   if (!process.env.TEST_DATABASE_URL) {
+    // pglite-socket uses the global CustomEvent, which Node.js only provides from v19.
+    if (typeof globalThis.CustomEvent === 'undefined') {
+      globalThis.CustomEvent = class CustomEvent extends Event {
+        constructor(type, options = {}) {
+          super(type, options);
+          this.detail = options.detail ?? null;
+        }
+      };
+    }
     const { PGlite } = require('@electric-sql/pglite');
     const { PGLiteSocketServer } = require('@electric-sql/pglite-socket');
     handles.pglite = await PGlite.create();

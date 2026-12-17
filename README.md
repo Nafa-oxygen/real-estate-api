@@ -46,7 +46,7 @@ role-based authorization, transactions, structured logging, health checks and au
 
 | Area                | Technology                                                                 |
 | ------------------- | -------------------------------------------------------------------------- |
-| Runtime / framework | Node.js ≥ 20, Express 5                                                    |
+| Runtime / framework | Node.js ≥ 18.18, Express 5                                                 |
 | PostgreSQL          | `pg`, **Sequelize** (ORM), **Umzug** (migrations)                          |
 | MongoDB             | **Mongoose**                                                               |
 | Auth                | `jsonwebtoken`, `bcryptjs`                                                 |
@@ -61,7 +61,7 @@ role-based authorization, transactions, structured logging, health checks and au
 
 ### Prerequisites
 
-- Node.js 20 or newer (`node -v`)
+- Node.js 18.18 or newer (`node -v`); tested on Node.js 18 and 22
 - A PostgreSQL database and a MongoDB database — free cloud ones are enough
   ([Neon](https://neon.tech) + [MongoDB Atlas](https://www.mongodb.com/atlas)), see
   [docs/deployment.md](docs/deployment.md). Alternatively run both with `docker compose up`.

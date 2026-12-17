@@ -19,7 +19,6 @@ module.exports = {
       displayName: 'integration',
       testEnvironment: 'node',
       testMatch: ['<rootDir>/tests/integration/**/*.test.js'],
-      testTimeout: 30000,
       globalSetup: '<rootDir>/tests/setup/globalSetup.js',
       globalTeardown: '<rootDir>/tests/setup/globalTeardown.js',
     },

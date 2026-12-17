@@ -138,6 +138,22 @@ fails after MongoDB was updated, a **compensating action** restores the previous
 | Graceful shutdown | `SIGTERM`/`SIGINT` → stop accepting connections → finish requests → close PostgreSQL pool and MongoDB → exit; forced exit after `SHUTDOWN_TIMEOUT_MS`                                                     |
 | Configuration     | Environment variables only, validated at start-up (`src/config`)                                                                                                                                          |
 
+### Dependency audit (`npm audit`)
+
+The EPAM Autocode checker runs **Node.js 18**, so the project uses the newest library versions that still support
+Node 18 (Mongoose 8 with MongoDB driver 6, Joi 17, Helmet 8, ESLint 9, Jest 29). Status of the reported advisories:
+
+| Advisory                                                      | Where                   | Why it is acceptable here                                                                                                                                            |
+| ------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GHSA-77w5-j825-v4qm (driver timeout can expose other replies) | `mongodb` < 6.22        | **Fixed**: the driver is forced to 6.22.0 with `overrides` in `package.json`                                                                                         |
+| GHSA-qmhq-mh7j-xr7c (SRV validation)                          | `mongodb` driver 6.x    | Affects only `mongodb+srv://` addresses; production uses a standard multi-host `mongodb://` address. The fix exists only in driver 7.8+, which needs Node.js ≥ 20.19 |
+| GHSA-c5cf-gf4q-92vj (OIDC environment confusion)              | `mongodb` driver 6.x    | Affects only OIDC authentication; the project authenticates with username/password (SCRAM)                                                                           |
+| `uuid` buffer bounds check                                    | via `sequelize`         | Affects `uuid` v3/v5/v6 called with a buffer argument; Sequelize does not use that API                                                                               |
+| `semver` ReDoS in range parsing                               | via `umzug` CLI tooling | Only reached by Umzug's command-line interface, which the project does not use                                                                                       |
+| `glob`, Jest packages                                         | dev dependencies only   | Used only to run tests, never installed in production (`npm ci --omit=dev`)                                                                                          |
+
+When the checker moves to Node.js 20+, upgrading to Mongoose 9 (MongoDB driver 7.9+) removes the driver advisories.
+
 ## 5. Twelve-Factor App checklist
 
 | #    | Factor              | How it is applied                                                                                        |
