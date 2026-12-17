@@ -4,12 +4,12 @@ Production-ready RESTful backend for a real estate agency, built with **Node.js,
 MongoDB**. It manages **properties, agents, clients, contracts and viewings**, with JWT authentication,
 role-based authorization, transactions, structured logging, health checks and automated tests.
 
-|              |                                                                    |
-| ------------ | ------------------------------------------------------------------ |
-| **Variant**  | Real Estate Management System (EPAM Node.js course project)        |
-| **Live API** | `https://<your-service>.onrender.com` _(replace after deployment)_ |
-| **API docs** | `/api-docs` (Swagger UI), `/api-docs.json` (OpenAPI 3)             |
-| **Health**   | `/health`, `/health/live`, `/health/ready`                         |
+|              |                                                                                                                         |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| **Variant**  | Real Estate Management System (EPAM Node.js course project)                                                             |
+| **Live API** | <https://real-estate-api-h5ry.onrender.com> (Render free plan: the first request after a pause can take up to a minute) |
+| **API docs** | <https://real-estate-api-h5ry.onrender.com/api-docs> (Swagger UI), `/api-docs.json` (OpenAPI 3)                         |
+| **Health**   | <https://real-estate-api-h5ry.onrender.com/health>, `/health/live`, `/health/ready`                                     |
 
 ## Contents
 
